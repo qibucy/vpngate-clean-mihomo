@@ -1,0 +1,9 @@
+name = "chain-sub"
+main = "worker.js"
+compatibility_date = "2026-01-20"
+workers_dev = true
+routes = [{ pattern = "chain.pub.kz.ci", custom_domain = true }]
+[vars]
+FRONT_HOST = "cfnew.pub.kz.ci"
+FRONT_PATH = "/?ed=2560"
+VPNGATE_URL = "https://vpn.pub.kz.ci/sub?clean=1&sort=clean&n=10"
