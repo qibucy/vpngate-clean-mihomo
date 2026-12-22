@@ -22,13 +22,44 @@ export default {
     // reject QUIC (UDP/443) so YouTube falls back to TCP instead of stalling
     // on UDP-over-TCP-OpenVPN
     tail = tail.replace('  - GEOIP,CN,DIRECT\n',
+      // captured global IPv6 must never exit direct (real Chengdu address
+      // leaked that way) nor via the IPv4-only OpenVPN chain: reject it so
+      // apps fall back to IPv4 fake-ip -> proxy. LAN/loopback v6 stays direct.
+      '  - IP-CIDR6,::1/128,DIRECT,no-resolve\n' +
+      '  - IP-CIDR6,fc00::/7,DIRECT,no-resolve\n' +
+      '  - IP-CIDR6,fe80::/10,DIRECT,no-resolve\n' +
+      '  - IP-CIDR6,::/0,REJECT,no-resolve\n' +
       '  - DOMAIN-SUFFIX,cn,DIRECT\n' +
       '  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT\n');
+    // Top-level ipv6 MUST be true or TUN does not capture IPv6 at all and
+    // the browser's real IPv6 goes straight out the physical NIC (upstream
+    // ships ipv6: false). dns.ipv6 stays false below so no AAAA is handed
+    // out; capture-then-reject above is the safety net for DoH/cache AAAA.
+    // NOTE: Clash Verge GUI "IPv6" switch overrides this field, it must
+    // also be ON in Settings, otherwise this fix cannot take effect.
+    if (/^ipv6:\s*(true|false)\s*$/m.test(head)) {
+      head = head.replace(/^ipv6:\s*(true|false)\s*$/m, 'ipv6: true');
+    } else {
+      head = 'ipv6: true\n' + head;
+    }
     if (!/^proxies:\s*$/m.test(head)) return new Response('no proxies in upstream', { status: 502 });
     // DNS + sniffer: upstream config had no dns section at all, so the client
     // used local (poisoned) DNS. fake-ip makes apps hand the domain to
     // mihomo and the exit resolves it; domestic DoH only bootstraps names.
     const dnsBlock = [
+      // TUN settings (enable itself stays under the client's GUI toggle):
+      // inet6-address + auto-route make TUN capture IPv6 too, strict-route
+      // blocks Windows multi-homed DNS leaks, dns-hijack forces port-53
+      // into mihomo fake-ip DNS. Verge GUI-saved TUN fields override these.
+      'tun:',
+      '  stack: mixed',
+      '  auto-route: true',
+      '  auto-detect-interface: true',
+      '  strict-route: true',
+      '  dns-hijack:',
+      '    - any:53',
+      '    - tcp://any:53',
+      '  inet6-address: [fdfe:dcba:9876::1/126]',
       'dns:',
       '  enable: true',
       '  listen: 127.0.0.1:1053',
