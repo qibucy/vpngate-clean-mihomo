@@ -12,31 +12,89 @@ export default {
     let tail = splitAt >= 0 ? text.slice(splitAt) : '';
     // expose front node in select group so its delay can be tested alone
     tail = tail.replace('proxies: ["VPNGate-Auto",', 'proxies: ["VPNGate-Auto", "CFNEW-FRONT",');
-    // chained OpenVPN handshake (front 1.4s + TLS + auth) exceeds default 5s delay test
-    tail = tail.replace('type: url-test', 'type: url-test\n    timeout: 20000');
+    // chained OpenVPN handshake (front ~1s + TLS + auth) exceeds default 5s delay
+    // test; lazy so the 10 nodes do not all re-handshake through the single
+    // front every interval and congest it (whole-group test timed out)
+    tail = tail.replace('type: url-test', 'type: url-test\n    timeout: 15000\n    lazy: true');
+    tail = tail.replace('tolerance: 120', 'tolerance: 50');
+    // GEOIP,CN needs a geoip db download + local resolve (poisoned DNS made
+    // foreign sites resolve wrong and hang); use suffix rule instead, and
+    // reject QUIC (UDP/443) so YouTube falls back to TCP instead of stalling
+    // on UDP-over-TCP-OpenVPN
+    tail = tail.replace('  - GEOIP,CN,DIRECT\n',
+      '  - DOMAIN-SUFFIX,cn,DIRECT\n' +
+      '  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT\n');
     if (!/^proxies:\s*$/m.test(head)) return new Response('no proxies in upstream', { status: 502 });
+    // DNS + sniffer: upstream config had no dns section at all, so the client
+    // used local (poisoned) DNS. fake-ip makes apps hand the domain to
+    // mihomo and the exit resolves it; domestic DoH only bootstraps names.
+    const dnsBlock = [
+      'dns:',
+      '  enable: true',
+      '  listen: 127.0.0.1:1053',
+      '  ipv6: false',
+      '  enhanced-mode: fake-ip',
+      '  fake-ip-range: 198.18.0.1/16',
+      '  fake-ip-filter:',
+      '    - "*.lan"',
+      '    - "*.local"',
+      '    - "+.msftconnecttest.com"',
+      '    - "+.msftncsi.com"',
+      '  default-nameserver:',
+      '    - 223.5.5.5',
+      '    - 119.29.29.29',
+      '  proxy-server-nameserver:',
+      '    - https://dns.alidns.com/dns-query',
+      '    - https://doh.pub/dns-query',
+      '  nameserver:',
+      '    - https://dns.alidns.com/dns-query',
+      '    - https://doh.pub/dns-query',
+      'sniffer:',
+      '  enable: true',
+      '  sniff:',
+      '    TLS:',
+      '      ports: [443, 8443]',
+      '    HTTP:',
+      '      ports: [80, 8080-8880]',
+      'keep-alive-interval: 30',
+      ''
+    ].join('\n');
+    head = head.replace(/^proxies:\s*$/m, dnsBlock + 'proxies:');
     const first = head.match(/^(\s*)-\s+name:/m);
     const ind = first ? first[1] : '  ';
     const f = ind + '  ';
     // VPNGate SoftEther servers expect auth-user-pass vpn/vpn on top of cert;
-    // legacy AES-128-CBC needs data-ciphers fallback in Mihomo
+    // legacy AES-128-CBC needs data-ciphers fallback in Mihomo.
+    // mtu 1280: triple encapsulation (OpenVPN/TCP inside VLESS/WS/TLS) with
+    // default 1500 passed small delay-test packets but stalled real pages
+    // (PMTU blackhole). remote-dns-resolve + bbr help high-latency chain.
     head = head.replace(/^(\s*)-\s+name:(.*)$/gm, (m, indent, rest) => indent + '- name:' + rest +
       '\n' + indent + '  dialer-proxy: CFNEW-FRONT' +
       '\n' + indent + '  username: vpn' +
       '\n' + indent + '  password: vpn' +
       '\n' + indent + '  handshake-timeout: 30' +
+      '\n' + indent + '  mtu: 1280' +
+      '\n' + indent + '  remote-dns-resolve: true' +
+      '\n' + indent + '  dns: [1.1.1.1, 8.8.8.8]' +
+      '\n' + indent + '  ip-stack:' +
+      '\n' + indent + '    congestion-controller: bbr' +
       '\n' + indent + '  data-ciphers-fallback: AES-128-CBC');
     const host = env.FRONT_HOST || 'cfnew.pub.kz.ci';
+    // FRONT_SERVER may be a preferred Cloudflare IP/domain (优选) while
+    // SNI/Host stay on the real hostname; defaults to the hostname itself
+    const server = env.FRONT_SERVER || host;
     const path = env.FRONT_PATH || '/?ed=2560';
     const front = [
       ind + '- name: CFNEW-FRONT',
       f + 'type: vless',
-      f + 'server: ' + host,
+      f + 'server: ' + server,
       f + 'port: 443',
       f + 'uuid: ' + env.FRONT_UUID,
       f + 'network: ws',
       f + 'tls: true',
       f + 'udp: true',
+      f + 'tfo: true',
+      f + 'client-fingerprint: chrome',
       f + 'servername: ' + host,
       f + 'ws-opts:',
       f + '  path: "' + path + '"',
