@@ -12,11 +12,20 @@ export default {
     let tail = splitAt >= 0 ? text.slice(splitAt) : '';
     // expose front node in select group so its delay can be tested alone
     tail = tail.replace('proxies: ["VPNGate-Auto",', 'proxies: ["VPNGate-Auto", "CFNEW-FRONT",');
+    // chained OpenVPN handshake (front 1.4s + TLS + auth) exceeds default 5s delay test
+    tail = tail.replace('type: url-test', 'type: url-test\n    timeout: 20000');
     if (!/^proxies:\s*$/m.test(head)) return new Response('no proxies in upstream', { status: 502 });
     const first = head.match(/^(\s*)-\s+name:/m);
     const ind = first ? first[1] : '  ';
     const f = ind + '  ';
-    head = head.replace(/^(\s*)-\s+name:(.*)$/gm, (m, indent, rest) => indent + '- name:' + rest + '\n' + indent + '  dialer-proxy: CFNEW-FRONT');
+    // VPNGate SoftEther servers expect auth-user-pass vpn/vpn on top of cert;
+    // legacy AES-128-CBC needs data-ciphers fallback in Mihomo
+    head = head.replace(/^(\s*)-\s+name:(.*)$/gm, (m, indent, rest) => indent + '- name:' + rest +
+      '\n' + indent + '  dialer-proxy: CFNEW-FRONT' +
+      '\n' + indent + '  username: vpn' +
+      '\n' + indent + '  password: vpn' +
+      '\n' + indent + '  handshake-timeout: 30' +
+      '\n' + indent + '  data-ciphers-fallback: AES-128-CBC');
     const host = env.FRONT_HOST || 'cfnew.pub.kz.ci';
     const path = env.FRONT_PATH || '/?ed=2560';
     const front = [
