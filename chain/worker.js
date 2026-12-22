@@ -9,7 +9,9 @@ export default {
     const text = await up.text();
     const splitAt = text.indexOf('\nproxy-groups:');
     let head = splitAt >= 0 ? text.slice(0, splitAt) : text;
-    const tail = splitAt >= 0 ? text.slice(splitAt) : '';
+    let tail = splitAt >= 0 ? text.slice(splitAt) : '';
+    // expose front node in select group so its delay can be tested alone
+    tail = tail.replace('proxies: ["VPNGate-Auto",', 'proxies: ["VPNGate-Auto", "CFNEW-FRONT",');
     if (!/^proxies:\s*$/m.test(head)) return new Response('no proxies in upstream', { status: 502 });
     const first = head.match(/^(\s*)-\s+name:/m);
     const ind = first ? first[1] : '  ';
