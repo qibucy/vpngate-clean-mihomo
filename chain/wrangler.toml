@@ -6,4 +6,6 @@ routes = [{ pattern = "chain.pub.kz.ci", custom_domain = true }]
 [vars]
 FRONT_HOST = "cfnew.pub.kz.ci"
 FRONT_PATH = "/?ed=2560"
-VPNGATE_URL = "https://vpn.pub.kz.ci/sub?clean=1&sort=clean&n=10"
+# speed-first within clean pool: sort=clean picked by purity only and could
+# include slow exits; min=20 drops <20Mbps lines, n=12 widens JP/KR choice
+VPNGATE_URL = "https://vpn.pub.kz.ci/sub?clean=1&sort=speed&min=20&n=12&proto=tcp"

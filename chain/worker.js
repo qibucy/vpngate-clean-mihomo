@@ -17,6 +17,9 @@ export default {
     // front every interval and congest it (whole-group test timed out)
     tail = tail.replace('type: url-test', 'type: url-test\n    timeout: 15000\n    lazy: true');
     tail = tail.replace('tolerance: 120', 'tolerance: 50');
+    // url-test every 300s re-handshakes OpenVPN through the single front and
+    // steals bandwidth from real traffic; 600s + lazy is enough
+    tail = tail.replace('interval: 300', 'interval: 600');
     // GEOIP,CN needs a geoip db download + local resolve (poisoned DNS made
     // foreign sites resolve wrong and hang); use suffix rule instead, and
     // reject QUIC (UDP/443) so YouTube falls back to TCP instead of stalling
@@ -87,7 +90,7 @@ export default {
       '      ports: [443, 8443]',
       '    HTTP:',
       '      ports: [80, 8080-8880]',
-      'keep-alive-interval: 30',
+      'keep-alive-interval: 15',
       ''
     ].join('\n');
     head = head.replace(/^proxies:\s*$/m, dnsBlock + 'proxies:');
@@ -96,7 +99,8 @@ export default {
     const f = ind + '  ';
     // VPNGate SoftEther servers expect auth-user-pass vpn/vpn on top of cert;
     // legacy AES-128-CBC needs data-ciphers fallback in Mihomo.
-    // mtu 1280: triple encapsulation (OpenVPN/TCP inside VLESS/WS/TLS) with
+    // mtu 1380 (raised from 1280 for less per-packet overhead; still below
+    // the 1500 that stalled): triple encapsulation (OpenVPN/TCP inside VLESS/WS/TLS) with
     // default 1500 passed small delay-test packets but stalled real pages
     // (PMTU blackhole). remote-dns-resolve + bbr help high-latency chain.
     head = head.replace(/^(\s*)-\s+name:(.*)$/gm, (m, indent, rest) => indent + '- name:' + rest +
@@ -104,7 +108,7 @@ export default {
       '\n' + indent + '  username: vpn' +
       '\n' + indent + '  password: vpn' +
       '\n' + indent + '  handshake-timeout: 30' +
-      '\n' + indent + '  mtu: 1280' +
+      '\n' + indent + '  mtu: 1380' +
       '\n' + indent + '  remote-dns-resolve: true' +
       '\n' + indent + '  dns: [1.1.1.1, 8.8.8.8]' +
       '\n' + indent + '  ip-stack:' +
@@ -136,7 +140,7 @@ export default {
     head = head.replace(/^proxies:\s*$/m, 'proxies:\n' + front);
     return new Response(head + tail, { headers: {
       'Content-Type': 'text/yaml; charset=utf-8',
-      'profile-update-interval': '1',
+      'profile-update-interval': '6',
       'Cache-Control': 'no-store',
       'Content-Disposition': 'attachment; filename=chain.yaml'
     } });
